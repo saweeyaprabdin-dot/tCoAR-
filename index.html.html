@@ -1,0 +1,562 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>AR Circuit Battle: eSports Edition</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- MediaPipe Hands -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+    <!-- Google Font -->
+    <link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;700&family=Sarabun:wght@400;700&display=swap" rel="stylesheet">
+
+    <style>
+        body {
+            font-family: 'Sarabun', sans-serif;
+            background-color: #050505;
+            color: #fff;
+            overflow: hidden;
+            touch-action: none;
+        }
+        h1, h2, .score-font, .btn-font {
+            font-family: 'Rajdhani', sans-serif;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+        #game-container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+        }
+        #webcam {
+            transform: scaleX(-1);
+            object-fit: cover;
+            opacity: 0.6;
+            filter: contrast(1.2) brightness(0.8) hue-rotate(240deg);
+        }
+        #game-canvas {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            z-index: 10;
+        }
+        #game-bg {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background-image: 
+                linear-gradient(rgba(0, 255, 255, 0.1) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(0, 255, 255, 0.1) 1px, transparent 1px);
+            background-size: 50px 50px;
+            z-index: 1; opacity: 0.3;
+        }
+        .glass-panel {
+            background: rgba( 20, 20, 30, 0.65 );
+            box-shadow: 0 8px 32px 0 rgba( 31, 38, 135, 0.37 );
+            backdrop-filter: blur( 8px ); -webkit-backdrop-filter: blur( 8px );
+            border-radius: 12px; border: 1px solid rgba( 255, 255, 255, 0.18 );
+        }
+        .btn-sci-fi {
+            background: linear-gradient(45deg, #4f46e5, #06b6d4);
+            border: none; position: relative; overflow: hidden;
+            transition: all 0.3s ease; box-shadow: 0 0 15px rgba(6, 182, 212, 0.5);
+            cursor: pointer;
+        }
+        .btn-sci-fi:hover {
+            transform: scale(1.05); box-shadow: 0 0 25px rgba(6, 182, 212, 0.8);
+        }
+        .split-tint {
+            position: absolute; top:0; left:0; width:100%; height:100%; z-index: 2; pointer-events: none;
+            background: linear-gradient(90deg, rgba(244, 63, 94, 0.15) 0%, rgba(0,0,0,0) 45%, rgba(0,0,0,0) 55%, rgba(14, 165, 233, 0.15) 100%);
+        }
+        .center-divider {
+            position: absolute; left: 50%; top: 0; height: 100%; width: 4px;
+            background: linear-gradient(to bottom, transparent, #06b6d4, #4f46e5, transparent);
+            transform: translateX(-50%); z-index: 20; box-shadow: 0 0 15px #06b6d4;
+        }
+        .appliance-img {
+            position: absolute; z-index: 15;
+            filter: drop-shadow(0 0 10px rgba(0,0,0,0.5)) grayscale(80%) brightness(80%);
+        }
+        .appliance-img.complete {
+            filter: drop-shadow(0 0 20px rgba(255, 255, 0, 0.8)) grayscale(0%) brightness(120%);
+            animation: pulseAppliance 1.5s infinite alternate;
+        }
+        @keyframes pulseAppliance {
+            from { transform: translate(-50%, -50%) scale(1); }
+            to { transform: translate(-50%, -50%) scale(1.05); }
+        }
+    </style>
+</head>
+<body>
+    <div id="game-container">
+        <video id="webcam" class="absolute top-0 left-0 w-full h-full" autoplay playsinline></video>
+        <div id="game-bg"></div>
+        <div class="split-tint"></div>
+        <div class="center-divider hidden" id="divider"></div>
+        
+        <!-- DOM Layer for GIF Appliances -->
+        <img id="appliance-p1" class="appliance-img hidden" src="" alt="Appliance P1" onerror="this.src='https://placehold.co/350x350/050505/f43f5e?text=Image+Error'">
+        <img id="appliance-p2" class="appliance-img hidden" src="" alt="Appliance P2" onerror="this.src='https://placehold.co/350x350/050505/0ea5e9?text=Image+Error'">
+
+        <canvas id="game-canvas"></canvas>
+
+        <!-- Loading / Start Screen -->
+        <div id="loading-screen" class="absolute inset-0 flex flex-col items-center justify-center bg-black/95 z-50">
+            <h1 class="text-5xl md:text-7xl text-cyan-400 mb-8 animate-pulse text-center">AR Circuit Battle<br><span class="text-3xl text-white">eSports Edition</span></h1>
+            
+            <div id="start-menu" class="flex flex-col items-center">
+                <button id="btn-start" class="btn-sci-fi btn-font px-12 py-4 text-3xl rounded-full text-white mb-6">
+                    PLAY GAME 🎮
+                </button>
+                <p class="text-gray-400 text-center max-w-md">
+                    ใช้ "กล้อง" เพื่อเล่นด้วยระบบตรวจจับมือ (AR)<br>
+                    หรือใช้ "เมาส์/นิ้วสัมผัส" ลากถ่านเข้าช่องเพื่อทำคะแนน
+                </p>
+            </div>
+
+            <div id="loading-status" class="hidden flex-col items-center">
+                <p class="text-xl text-yellow-300 mb-4" id="loading-text">กำลังเชื่อมต่อกล้องและระบบ AI...</p>
+                <div class="w-64 h-2 bg-gray-700 rounded-full overflow-hidden relative">
+                    <div class="h-full bg-cyan-500 animate-pulse absolute left-0 top-0 w-full"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- HUD Layer -->
+        <div id="hud" class="absolute top-0 left-0 w-full h-full pointer-events-none z-30 hidden">
+            <!-- Top Bar Header -->
+            <div class="absolute top-4 left-0 w-full flex justify-between px-4 md:px-8 items-start">
+                <div class="glass-panel p-3 md:p-4 flex flex-col items-start border-l-4 border-rose-500">
+                    <div class="text-rose-400 text-xs md:text-sm score-font">PLAYER 1 (RED)</div>
+                    <div class="text-3xl md:text-4xl font-bold score-font text-rose-100" id="p1-score">0</div>
+                </div>
+                <div class="glass-panel px-4 md:px-6 py-2 md:py-3 flex flex-col items-center">
+                    <div class="text-cyan-300 text-lg md:text-xl font-bold tracking-wider mb-1">STAGE <span id="hud-level-num">1</span></div>
+                    <div class="text-white text-sm md:text-lg" id="hud-level-name">Flashlight</div>
+                    <div class="text-2xl md:text-3xl font-mono font-bold text-yellow-400 mt-1" id="hud-time">00:00</div>
+                </div>
+                <div class="glass-panel p-3 md:p-4 flex flex-col items-end border-r-4 border-sky-500">
+                    <div class="text-sky-400 text-xs md:text-sm score-font">PLAYER 2 (BLUE)</div>
+                    <div class="text-3xl md:text-4xl font-bold score-font text-sky-100" id="p2-score">0</div>
+                </div>
+            </div>
+             <div class="absolute bottom-2 right-2 text-xs text-gray-500">FPS: <span id="fps-counter">0</span></div>
+        </div>
+
+        <!-- Level Summary Popup -->
+        <div id="summary-popup" class="absolute inset-0 flex items-center justify-center bg-black/80 z-40 hidden">
+             <div class="glass-panel p-6 md:p-8 max-w-2xl w-full mx-4 text-center border-2 border-cyan-500">
+                 <h2 class="text-3xl md:text-4xl text-cyan-400 mb-4">STAGE CLEAR!</h2>
+                 <div class="text-xl md:text-2xl mb-2 text-yellow-300">Winner: <span id="stage-winner">Player 1</span></div>
+                 <div class="my-4 md:my-6 p-4 md:p-6 bg-cyan-900/30 rounded-xl text-left">
+                     <h3 class="text-xl md:text-2xl text-white mb-3">💡 ความรู้: การต่อเซลล์ไฟฟ้าแบบอนุกรม</h3>
+                     <p id="knowledge-summary" class="text-md md:text-lg leading-relaxed text-cyan-100">...</p>
+                 </div>
+                 <button id="next-level-btn" class="btn-sci-fi btn-font px-8 py-3 md:px-10 md:py-4 text-xl md:text-2xl rounded-full text-white pointer-events-auto">
+                     NEXT STAGE >>
+                 </button>
+             </div>
+        </div>
+
+        <!-- Final Victory Screen -->
+        <div id="victory-screen" class="absolute inset-0 flex flex-col items-center justify-center bg-black/95 z-50 hidden">
+             <h1 class="text-5xl md:text-7xl text-transparent bg-clip-text bg-gradient-to-r from-rose-500 to-sky-500 mb-4 animate-pulse">CHAMPION!</h1>
+             <div class="glass-panel p-6 md:p-10 text-center border-4 border-yellow-400/50">
+                 <div class="text-3xl md:text-5xl mb-6 text-yellow-300 font-bold" id="final-winner-text">PLAYER 1 WINS!</div>
+                 <div class="flex gap-8 md:gap-12 mb-8 justify-center">
+                     <div class="text-center">
+                         <div class="text-rose-400 text-lg md:text-xl">P1 Score</div>
+                         <div class="text-4xl md:text-5xl font-bold text-rose-100" id="final-p1-score">0</div>
+                     </div>
+                     <div class="text-center">
+                         <div class="text-sky-400 text-lg md:text-xl">P2 Score</div>
+                         <div class="text-4xl md:text-5xl font-bold text-sky-100" id="final-p2-score">0</div>
+                     </div>
+                 </div>
+                 <button onclick="location.reload()" class="btn-sci-fi btn-font px-8 py-4 md:px-12 md:py-5 text-2xl md:text-3xl rounded-full text-white shadow-lg shadow-cyan-500/50 pointer-events-auto">
+                    PLAY AGAIN 🎮
+                 </button>
+             </div>
+        </div>
+    </div>
+
+    <!-- --- JavaScript Logic --- -->
+    <script>
+        // --- STREAMING_CHUNK: Audio System Init ---
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        
+        function createSound(type) {
+            if(audioCtx.state === 'suspended') return; // Prevent errors before user interaction
+            const osc = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+            osc.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+            const now = audioCtx.currentTime;
+            
+            if (type === 'pop') {
+                osc.type = 'sine'; osc.frequency.setValueAtTime(400, now); osc.frequency.exponentialRampToValueAtTime(800, now + 0.1);
+                gainNode.gain.setValueAtTime(0.3, now); gainNode.gain.exponentialRampToValueAtTime(0.01, now + 0.1);
+                osc.start(now); osc.stop(now + 0.1);
+            } else if (type === 'zap') {
+                osc.type = 'sawtooth'; osc.frequency.setValueAtTime(200, now); osc.frequency.linearRampToValueAtTime(600, now + 0.2);
+                gainNode.gain.setValueAtTime(0.3, now); gainNode.gain.linearRampToValueAtTime(0, now + 0.3);
+                osc.start(now); osc.stop(now + 0.3);
+            } else if (type === 'error') {
+                 osc.type = 'square'; osc.frequency.setValueAtTime(150, now);
+                 gainNode.gain.setValueAtTime(0.3, now); gainNode.gain.exponentialRampToValueAtTime(0.01, now + 0.3);
+                 osc.start(now); osc.stop(now + 0.3);
+            } else if (type === 'win') {
+                osc.type = 'triangle'; gainNode.gain.value = 0.2;
+                [523.25, 659.25, 783.99, 1046.50].forEach((note, i) => { osc.frequency.setValueAtTime(note, now + i * 0.15); });
+                gainNode.gain.linearRampToValueAtTime(0, now + 0.6);
+                osc.start(now); osc.stop(now + 0.6);
+            }
+        }
+        function playSound(type) { createSound(type); }
+
+        // --- STREAMING_CHUNK: Data & Variables ---
+        const levelData = [
+            { id: 1, name: "ไฟฉายส่องสว่าง", imgUrl: "https://lh3.googleusercontent.com/d/17LoJwDpy4E_HWenqUqsjktjFI2sSnc2s", batteriesNeeded: 2, mode: "classic", summary: "เมื่อต่อแบตเตอรี่ 2 ก้อนแบบอนุกรม (บวกต่อลบ) จะทำให้ความต่างศักย์เพิ่มขึ้น ไฟฉายจึงมีแรงดันไฟฟ้าพอที่จะทำให้หลอดไฟสว่างจ้าได้!" },
+            { id: 2, name: "รีโมทคอนโทรล", imgUrl: "https://lh3.googleusercontent.com/d/1p8C90RY08qW8G3NbeO4k88Qs7iukwIL6", batteriesNeeded: 3, mode: "moving", summary: "วงจรในรีโมทต้องการกระแสไฟฟ้าที่เสถียรเพื่อส่งคลื่นอินฟราเรด การต่อแบตเตอรี่ 3 ก้อนแบบอนุกรมให้แรงดันไฟฟ้าที่พอเหมาะสำหรับส่งสัญญาณระยะไกล!" },
+            { id: 3, name: "รถบังคับวิทยุ", imgUrl: "https://lh3.googleusercontent.com/d/16OALRMOTQ9KDS6xA30RMmtlX6JvCXlng", batteriesNeeded: 4, mode: "shield", summary: "มอเตอร์ของรถบังคับต้องใช้กำลังไฟฟ้าสูงมาก การต่อแบตเตอรี่ถึง 4 ก้อนแบบอนุกรมทำให้ผลรวมของแรงดันไฟฟ้ามีค่ามหาศาล มอเตอร์จึงหมุนเร็วและแรง!" }
+        ];
+
+        const canvas = document.getElementById('game-canvas');
+        const ctx = canvas.getContext('2d');
+        const webcam = document.getElementById('webcam');
+        let camera;
+        let gameState = 'loading'; // loading, playing, summary, victory
+        let currentLevelIndex = 0;
+        let gameStartTime;
+        let elapsedSeconds = 0;
+        let globalTime = 0;
+        let particles = [];
+
+        const players = [
+            { id: 1, color: '#f43f5e', score: 0, hand: null, batteries: [], slots: [], draggingBattery: null, finished: false, mouse: {x:0, y:0, isDown:false} },
+            { id: 2, color: '#0ea5e9', score: 0, hand: null, batteries: [], slots: [], draggingBattery: null, finished: false, mouse: {x:0, y:0, isDown:false} }
+        ];
+
+        const BATTERY_WIDTH = 50, BATTERY_HEIGHT = 90;
+        const SLOT_WIDTH = 60, SLOT_HEIGHT = 100;
+        const APPLIANCE_SIZE = 300;
+        const GRAB_THRESHOLD = 60;
+
+        // --- STREAMING_CHUNK: Helper & Core Logic ---
+        function resizeCanvas() {
+            canvas.width = window.innerWidth; canvas.height = window.innerHeight;
+            const centerY = window.innerHeight * 0.35;
+            updateApplianceDOM('appliance-p1', window.innerWidth * 0.25, centerY);
+            updateApplianceDOM('appliance-p2', window.innerWidth * 0.75, centerY);
+        }
+        window.addEventListener('resize', resizeCanvas);
+
+        function updateApplianceDOM(id, x, y) {
+            const img = document.getElementById(id);
+            img.style.width = `${APPLIANCE_SIZE}px`; img.style.height = 'auto';
+            img.style.left = `${x}px`; img.style.top = `${y}px`;
+            img.style.transform = 'translate(-50%, -50%)';
+        }
+
+        function spawnParticles(x, y, color, count = 20, type = 'spark') {
+            for (let i = 0; i < count; i++) particles.push({ x, y, vx: (Math.random() - 0.5)*10, vy: (Math.random() - 0.5)*10, life: 1.0, color, type });
+        }
+
+        function initLevel(index) {
+            const level = levelData[index];
+            document.getElementById('hud-level-num').innerText = index + 1;
+            document.getElementById('hud-level-name').innerText = level.name;
+            elapsedSeconds = 0; document.getElementById('hud-time').innerText = '00:00';
+            
+            const imgP1 = document.getElementById('appliance-p1'); const imgP2 = document.getElementById('appliance-p2');
+            imgP1.src = level.imgUrl; imgP2.src = level.imgUrl;
+            imgP1.classList.remove('complete'); imgP2.classList.remove('complete');
+            imgP1.classList.remove('hidden'); imgP2.classList.remove('hidden');
+            
+            players.forEach(p => {
+                p.finished = false; p.batteries = []; p.slots = []; p.draggingBattery = null;
+                const centerX = (p.id === 1) ? canvas.width * 0.25 : canvas.width * 0.75;
+                const applianceY = canvas.height * 0.35;
+                
+                const startX = centerX - ((level.batteriesNeeded - 1) * SLOT_WIDTH * 1.2) / 2;
+                for (let i = 0; i < level.batteriesNeeded; i++) {
+                    p.slots.push({ x: startX + i * SLOT_WIDTH * 1.2, y: applianceY + APPLIANCE_SIZE/2 + 40, filled: false, baseY: applianceY + APPLIANCE_SIZE/2 + 40, moveOffset: (i%2===0?1:-1)*Math.random()*2 });
+                }
+
+                const poolY = canvas.height * 0.8;
+                for (let i = 0; i < level.batteriesNeeded; i++) {
+                    p.batteries.push({ x: centerX + (Math.random() - 0.5) * canvas.width * 0.4, y: poolY + (Math.random() - 0.5) * 100, isDragging: false, placed: false, isFake: false, hoverOffset: Math.random() * Math.PI * 2 });
+                }
+                 for (let i = 0; i < level.id + 1; i++) {
+                    p.batteries.push({ x: centerX + (Math.random() - 0.5) * canvas.width * 0.4, y: poolY + (Math.random() - 0.5) * 100, isDragging: false, placed: false, isFake: true, hoverOffset: Math.random() * Math.PI * 2 });
+                }
+            });
+
+            gameState = 'playing'; gameStartTime = Date.now();
+        }
+
+        function checkLevelCompletion(playerIndex) {
+            const p = players[playerIndex]; const level = levelData[currentLevelIndex];
+            if (p.slots.filter(s => s.filled).length === level.batteriesNeeded && !p.finished) {
+                p.finished = true; p.score += Math.max(100, 500 - elapsedSeconds * 5);
+                document.getElementById(`p${p.id}-score`).innerText = p.score;
+                spawnParticles(p.slots[0].x, p.slots[0].y, p.color, 50, 'shockwave');
+                playSound('win');
+                document.getElementById(p.id === 1 ? 'appliance-p1' : 'appliance-p2').classList.add('complete');
+                
+                if (!players.find(pl => pl.id !== p.id).finished) setTimeout(() => showSummary(p.id), 1500);
+            }
+        }
+
+        function showSummary(winnerId) {
+            gameState = 'summary'; document.getElementById('hud').classList.add('hidden');
+            document.getElementById('summary-popup').classList.remove('hidden');
+            document.getElementById('stage-winner').innerText = `Player ${winnerId} (${winnerId===1?'Red':'Blue'})`;
+            document.getElementById('stage-winner').className = `text-2xl mb-2 ${winnerId===1?'text-rose-400':'text-sky-400'}`;
+            document.getElementById('knowledge-summary').innerText = levelData[currentLevelIndex].summary;
+        }
+
+        document.getElementById('next-level-btn').addEventListener('click', () => {
+             document.getElementById('summary-popup').classList.add('hidden');
+             document.getElementById('hud').classList.remove('hidden');
+             currentLevelIndex++;
+             if (currentLevelIndex < levelData.length) initLevel(currentLevelIndex); else showVictoryScreen();
+        });
+
+        function showVictoryScreen() {
+            gameState = 'victory'; document.getElementById('hud').classList.add('hidden'); document.getElementById('victory-screen').classList.remove('hidden');
+            document.getElementById('final-p1-score').innerText = players[0].score; document.getElementById('final-p2-score').innerText = players[1].score;
+            let winnerText = "IT'S A DRAW!"; let winnerColor = "text-yellow-300";
+            if (players[0].score > players[1].score) { winnerText = "PLAYER 1 (RED) WINS!"; winnerColor = "text-rose-400"; } 
+            else if (players[1].score > players[0].score) { winnerText = "PLAYER 2 (BLUE) WINS!"; winnerColor = "text-sky-400"; }
+            const winnerEl = document.getElementById('final-winner-text');
+            winnerEl.innerText = winnerText; winnerEl.className = `text-3xl md:text-5xl mb-6 font-bold ${winnerColor}`;
+        }
+
+        // --- STREAMING_CHUNK: Update & Physics ---
+        function updateGame(deltaTime) {
+            globalTime += deltaTime;
+            if (gameState !== 'playing') return;
+            elapsedSeconds = Math.floor((Date.now() - gameStartTime) / 1000);
+            document.getElementById('hud-time').innerText = `${Math.floor(elapsedSeconds / 60).toString().padStart(2, '0')}:${(elapsedSeconds % 60).toString().padStart(2, '0')}`;
+            const mode = levelData[currentLevelIndex].mode;
+
+            players.forEach((p, pIdx) => {
+                if (p.finished) return;
+
+                if (mode === 'moving') p.slots.forEach(s => s.y = s.baseY + Math.sin(globalTime * 3 + s.moveOffset) * 30);
+                let shieldActive = (mode === 'shield') ? Math.sin(globalTime * 3) > 0 : false;
+
+                // Priority: Camera Hand > Mouse/Touch
+                let handPos = { x: p.mouse.x, y: p.mouse.y };
+                let isUsingCamera = false;
+                if (p.hand && p.hand.indexTip) { handPos = p.hand.indexTip; isUsingCamera = true; }
+
+                p.batteries.forEach(b => { if (!b.isDragging && !b.placed) b.y += Math.sin(globalTime * 4 + b.hoverOffset) * 0.5; });
+
+                // Auto-Grab Magnet Logic
+                if (!p.draggingBattery) {
+                    p.batteries.forEach(b => {
+                        if (!b.placed) {
+                            if (Math.sqrt((handPos.x - b.x)**2 + (handPos.y - b.y)**2) < GRAB_THRESHOLD) {
+                                b.isDragging = true; p.draggingBattery = b; playSound('pop');
+                            }
+                        }
+                    });
+                }
+
+                // Dragging & Dropping
+                if (p.draggingBattery) {
+                    const b = p.draggingBattery;
+                    b.x += (handPos.x - b.x) * 0.8; b.y += (handPos.y - b.y) * 0.8; // Smooth follow
+                    
+                    let slotHit = null;
+                    p.slots.forEach(slot => {
+                        if (!slot.filled && !b.isFake && b.x > slot.x - SLOT_WIDTH/2 && b.x < slot.x + SLOT_WIDTH/2 && b.y > slot.y - SLOT_HEIGHT/2 && b.y < slot.y + SLOT_HEIGHT/2) slotHit = slot;
+                    });
+
+                    if (slotHit) {
+                        if (mode === 'shield' && shieldActive) {
+                             p.draggingBattery = null; b.isDragging = false;
+                             b.x = (p.id === 1 ? canvas.width * 0.25 : canvas.width * 0.75) + (Math.random()-0.5)*100; b.y = canvas.height * 0.8;
+                             spawnParticles(slotHit.x, slotHit.y, '#a855f7', 30, 'spark'); playSound('error');
+                             p.score -= 20; document.getElementById(`p${p.id}-score`).innerText = p.score;
+                        } else {
+                            b.placed = true; b.isDragging = false; b.x = slotHit.x; b.y = slotHit.y; slotHit.filled = true; p.draggingBattery = null;
+                            spawnParticles(slotHit.x, slotHit.y, p.color); playSound('zap'); checkLevelCompletion(pIdx);
+                        }
+                    }
+
+                    if (b.isFake) {
+                         p.slots.forEach(slot => {
+                             if(b.x > slot.x - SLOT_WIDTH/2 && b.x < slot.x + SLOT_WIDTH/2 && b.y > slot.y - SLOT_HEIGHT/2 && b.y < slot.y + SLOT_HEIGHT/2) {
+                                p.draggingBattery = null; b.isDragging = false;
+                                b.x = (p.id === 1 ? canvas.width * 0.25 : canvas.width * 0.75) + (Math.random()-0.5)*100; b.y = canvas.height * 0.8;
+                                spawnParticles(slot.x, slot.y, '#57534e', 30, 'smoke'); playSound('error');
+                                p.score -= 50; document.getElementById(`p${p.id}-score`).innerText = p.score;
+                             }
+                         });
+                    }
+                }
+            });
+
+            particles.forEach(p => { p.x += p.vx; p.y += p.vy; p.life -= deltaTime * 2; if (p.type === 'spark') p.vy += 0.5; });
+            particles = particles.filter(p => p.life > 0);
+        }
+
+        // --- STREAMING_CHUNK: Rendering ---
+        function draw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.beginPath(); ctx.moveTo(canvas.width/2, 0); ctx.lineTo(canvas.width/2, canvas.height); ctx.strokeStyle = 'rgba(6, 182, 212, 0.5)'; ctx.lineWidth = 2; ctx.stroke();
+
+            if (gameState === 'playing' || gameState === 'summary') {
+                players.forEach(p => drawPlayerArea(p));
+                drawParticles();
+            }
+
+             players.forEach(p => {
+                 let cursor = { x: p.mouse.x, y: p.mouse.y, active: p.draggingBattery !== null };
+                 if (p.hand && p.hand.indexTip) { cursor = { x: p.hand.indexTip.x, y: p.hand.indexTip.y, active: true }; }
+                 // Don't draw cursor at 0,0 if not active
+                 if(cursor.x !== 0 && cursor.y !== 0) drawSciFiCursor(cursor.x, cursor.y, p.color, cursor.active);
+             });
+        }
+
+        function drawPlayerArea(p) {
+            const mode = levelData[currentLevelIndex]?.mode;
+            p.slots.forEach(s => {
+                ctx.fillStyle = 'rgba(30, 41, 59, 0.8)'; ctx.strokeStyle = p.color; ctx.lineWidth = 2;
+                ctx.beginPath(); ctx.roundRect(s.x - SLOT_WIDTH/2, s.y - SLOT_HEIGHT/2, SLOT_WIDTH, SLOT_HEIGHT, 10); ctx.fill(); ctx.stroke();
+
+                if (mode === 'shield' && !s.filled && Math.sin(globalTime * 3) > 0) {
+                    ctx.strokeStyle = '#a855f7'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(s.x, s.y, SLOT_WIDTH * 0.8, 0, Math.PI * 2); ctx.stroke();
+                    ctx.fillStyle = 'rgba(168, 85, 247, 0.2)'; ctx.fill();
+                }
+                if (!s.filled) { ctx.strokeStyle = p.color; ctx.lineWidth = 4; ctx.setLineDash([5, 5]); ctx.beginPath(); ctx.moveTo(s.x, s.y - SLOT_HEIGHT/2); ctx.lineTo(s.x, s.y + SLOT_HEIGHT/2); ctx.stroke(); ctx.setLineDash([]); }
+            });
+
+            p.batteries.forEach(b => drawBattery3D(b.x, b.y, p.color, b.isDragging || b.placed, b.isFake));
+            if (p.hand) drawHandSkeleton(p.hand, p.color);
+        }
+
+        function drawBattery3D(x, y, color, isActive, isFake) {
+            ctx.save(); ctx.translate(x, y); if (isActive && !isFake) ctx.scale(1.1, 1.1);
+            const mainColor = isFake ? '#ef4444' : color; const bodyColor = isFake ? '#78716c' : '#334155';
+            
+            const grad = ctx.createLinearGradient(-BATTERY_WIDTH/2, 0, BATTERY_WIDTH/2, 0);
+            grad.addColorStop(0, '#1e293b'); grad.addColorStop(0.5, bodyColor); grad.addColorStop(1, '#1e293b');
+            ctx.fillStyle = grad; ctx.beginPath(); ctx.roundRect(-BATTERY_WIDTH/2, -BATTERY_HEIGHT/2, BATTERY_WIDTH, BATTERY_HEIGHT, 8); ctx.fill();
+            
+            ctx.fillStyle = '#94a3b8'; ctx.beginPath(); ctx.roundRect(-BATTERY_WIDTH/4, -BATTERY_HEIGHT/2 - 10, BATTERY_WIDTH/2, 10, [4,4,0,0]); ctx.fill();
+
+            if (!isFake) {
+                ctx.fillStyle = mainColor; ctx.shadowColor = mainColor; ctx.shadowBlur = isActive ? 20 : 10;
+                const coreHeight = BATTERY_HEIGHT * 0.6 * (0.8 + Math.sin(globalTime * 10)*0.2);
+                ctx.beginPath(); ctx.roundRect(-BATTERY_WIDTH/6, -coreHeight/2, BATTERY_WIDTH/3, coreHeight, 4); ctx.fill(); ctx.shadowBlur = 0;
+            } else {
+                ctx.strokeStyle = '#7f1d1d'; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(-15, -15); ctx.lineTo(15, 15); ctx.moveTo(15, -15); ctx.lineTo(-15, 15); ctx.stroke();
+            }
+            ctx.restore();
+        }
+
+        function drawSciFiCursor(x, y, color, isActive) {
+             ctx.save(); ctx.translate(x, y); ctx.rotate(globalTime * 2); ctx.strokeStyle = color; ctx.lineWidth = 2;
+             ctx.beginPath(); ctx.arc(0,0, 20, 0, Math.PI/2); ctx.stroke(); ctx.beginPath(); ctx.arc(0,0, 20, Math.PI, Math.PI*1.5); ctx.stroke();
+             if (isActive) {
+                 ctx.fillStyle = color; ctx.beginPath(); ctx.arc(0,0, 5, 0, Math.PI*2); ctx.fill();
+                 ctx.shadowColor = color; ctx.shadowBlur = 15; ctx.beginPath(); ctx.arc(0,0, 12, 0, Math.PI*2); ctx.stroke();
+             } else { ctx.beginPath(); ctx.arc(0,0, 2, 0, Math.PI*2); ctx.fill(); }
+             ctx.restore();
+        }
+
+        function drawHandSkeleton(hand, color) {
+            ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.fillStyle = color;
+            for (let i = 0; i < hand.landmarks.length; i++) { ctx.beginPath(); ctx.arc(hand.landmarks[i].x, hand.landmarks[i].y, 3, 0, Math.PI * 2); ctx.fill(); }
+            ctx.beginPath(); ctx.arc(hand.indexTip.x, hand.indexTip.y, 8, 0, Math.PI * 2); ctx.fill();
+        }
+
+        function drawParticles() {
+            particles.forEach(p => {
+                ctx.save(); ctx.globalAlpha = p.life;
+                if (p.type === 'spark') { ctx.fillStyle = p.color; ctx.beginPath(); ctx.arc(p.x, p.y, 4 * p.life, 0, Math.PI * 2); ctx.fill(); } 
+                else if (p.type === 'shockwave') { ctx.strokeStyle = p.color; ctx.lineWidth = 5 * p.life; ctx.beginPath(); ctx.arc(p.x, p.y, (1.0 - p.life) * 100, 0, Math.PI * 2); ctx.stroke(); } 
+                else if (p.type === 'smoke') { ctx.fillStyle = p.color; ctx.beginPath(); ctx.arc(p.x, p.y, 10 * p.life, 0, Math.PI * 2); ctx.fill(); }
+                ctx.restore();
+            });
+        }
+
+        // --- STREAMING_CHUNK: Setup & Input ---
+        const hands = new Hands({locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`});
+        hands.setOptions({ maxNumHands: 2, modelComplexity: 1, minDetectionConfidence: 0.7, minTrackingConfidence: 0.7 });
+
+        hands.onResults((results) => {
+            players[0].hand = null; players[1].hand = null;
+            if (results.multiHandLandmarks) {
+                results.multiHandLandmarks.forEach((landmarks) => {
+                    const flippedLandmarks = landmarks.map(lm => ({ x: (1 - lm.x) * canvas.width, y: lm.y * canvas.height }));
+                    const wrist = flippedLandmarks[0];
+                    const player = wrist.x < canvas.width / 2 ? players[0] : players[1];
+                    player.hand = { landmarks: flippedLandmarks, indexTip: flippedLandmarks[8] };
+                });
+            }
+        });
+
+        // Initialize Game via Button Click to bypass Browser Restrictions
+        document.getElementById('btn-start').addEventListener('click', async () => {
+            document.getElementById('start-menu').classList.add('hidden');
+            document.getElementById('loading-status').classList.remove('hidden');
+            document.getElementById('loading-status').classList.add('flex');
+            
+            if(audioCtx.state === 'suspended') audioCtx.resume();
+            
+            try {
+                camera = new Camera(webcam, { onFrame: async () => { if(gameState === 'playing') await hands.send({image: webcam}); }, width: 1280, height: 720 });
+                await camera.start(); // Wait for permission
+                startGame();
+            } catch (err) {
+                console.warn("Camera Init Failed, starting in Mouse/Touch mode.", err);
+                // Start anyway in fallback mode
+                startGame();
+            }
+        });
+
+        function startGame() {
+            document.getElementById('loading-screen').classList.add('hidden');
+            document.getElementById('hud').classList.remove('hidden');
+            document.getElementById('divider').classList.remove('hidden');
+            playSound('win');
+            initLevel(0);
+        }
+
+        // Mouse/Touch Fallback handling
+        function updateMousePos(e, isTouch) {
+            e.preventDefault();
+            const points = isTouch ? e.touches : [e];
+            for(let i = 0; i < points.length; i++) {
+                const pt = points[i];
+                const x = isTouch ? pt.clientX : pt.clientX - canvas.getBoundingClientRect().left;
+                const y = isTouch ? pt.clientY : pt.clientY - canvas.getBoundingClientRect().top;
+                const p = x < canvas.width / 2 ? players[0] : players[1];
+                p.mouse.x = x; p.mouse.y = y;
+            }
+        }
+        canvas.addEventListener('mousemove', (e) => updateMousePos(e, false));
+        canvas.addEventListener('touchmove', (e) => updateMousePos(e, true), {passive: false});
+        canvas.addEventListener('touchstart', (e) => updateMousePos(e, true), {passive: false});
+
+        // Main Loop
+        let lastTime = 0, frameCount = 0, lastFpsUpdate = 0;
+        function gameLoop(timestamp) {
+            const deltaTime = (timestamp - lastTime) / 1000; lastTime = timestamp;
+            updateGame(deltaTime); draw();
+            frameCount++;
+            if (timestamp - lastFpsUpdate > 1000) { document.getElementById('fps-counter').innerText = frameCount; frameCount = 0; lastFpsUpdate = timestamp; }
+            requestAnimationFrame(gameLoop);
+        }
+
+        resizeCanvas();
+        requestAnimationFrame(gameLoop);
+    </script>
+</body>
+</html>
